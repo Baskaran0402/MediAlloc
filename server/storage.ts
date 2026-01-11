@@ -4,16 +4,18 @@ import {
   type Department, type Patient, type Bed, type Resource, type Prediction,
   type InsertPatient, type InsertBed
 } from "@shared/schema";
-import { eq, count, isNull, desc } from "drizzle-orm";
+import { eq, count, isNull, desc, gt, and, sql } from "drizzle-orm";
 
 export interface IStorage {
   getStats(): Promise<{
     totalBeds: number;
     occupiedBeds: number;
     availableBeds: number;
+    phantomBeds: number; // Virtual capacity: beds expected to open soon
     occupancyRate: number;
     criticalPatients: number;
     totalResources: number;
+    maintenanceAlerts: number;
   }>;
   getDepartments(): Promise<Department[]>;
   getPatients(): Promise<Patient[]>;
@@ -33,8 +35,19 @@ export class DatabaseStorage implements IStorage {
   async getStats() {
     const [totalBedsRes] = await db.select({ count: count() }).from(beds);
     const [occupiedBedsRes] = await db.select({ count: count() }).from(beds).where(eq(beds.isOccupied, true));
-    const [criticalPatientsRes] = await db.select({ count: count() }).from(patients).where(eq(patients.acuityLevel, 1)); // ESI 1 is most critical
+    const [criticalPatientsRes] = await db.select({ count: count() }).from(patients).where(eq(patients.acuityLevel, 1));
     const [totalResourcesRes] = await db.select({ count: count() }).from(resources);
+    
+    // Virtual Capacity: beds with patients expected to discharge in next 4 hours
+    const fourHoursFromNow = new Date(Date.now() + 4 * 60 * 60 * 1000);
+    const phantomBedsRes = await db.select({ count: count() })
+      .from(patients)
+      .where(and(isNull(patients.dischargedDate), gt(patients.expectedDischargeDate, new Date()), sql`${patients.expectedDischargeDate} <= ${fourHoursFromNow}`));
+
+    // Predictive Maintenance Alerts
+    const maintenanceAlertsRes = await db.select({ count: count() })
+      .from(beds)
+      .where(eq(beds.maintenanceStatus, "needs_service"));
 
     const totalBeds = totalBedsRes.count;
     const occupiedBeds = occupiedBedsRes.count;
@@ -45,9 +58,11 @@ export class DatabaseStorage implements IStorage {
       totalBeds,
       occupiedBeds,
       availableBeds,
+      phantomBeds: phantomBedsRes[0].count,
       occupancyRate,
       criticalPatients: criticalPatientsRes.count,
       totalResources: totalResourcesRes.count,
+      maintenanceAlerts: maintenanceAlertsRes[0].count,
     };
   }
 
@@ -67,9 +82,16 @@ export class DatabaseStorage implements IStorage {
   }
 
   async createPatient(patient: InsertPatient): Promise<Patient> {
-    // Basic priority score calculation: 100 - (ESI * 20)
     const priorityScore = (6 - patient.acuityLevel) * 20;
-    const [newPatient] = await db.insert(patients).values({ ...patient, priorityScore }).returning();
+    // Mock LOS prediction: ESI 1 = 7 days, ESI 5 = 1 day
+    const expectedDischargeDate = new Date();
+    expectedDischargeDate.setDate(expectedDischargeDate.getDate() + (6 - patient.acuityLevel));
+    
+    const [newPatient] = await db.insert(patients).values({ 
+      ...patient, 
+      priorityScore,
+      expectedDischargeDate 
+    }).returning();
     return newPatient;
   }
 
@@ -131,15 +153,16 @@ export class DatabaseStorage implements IStorage {
           isOccupied: false,
           isIsolation: dept.name === "ICU" && i <= 2,
           hasVentilator: dept.name === "ICU" && i <= 5,
+          maintenanceStatus: Math.random() > 0.9 ? "needs_service" : "operational",
         });
       }
     });
     await db.insert(beds).values(bedsData);
 
     await db.insert(resources).values([
-      { name: "Ventilator", type: "equipment", quantity: 15 },
-      { name: "Crash Cart", type: "equipment", quantity: 5 },
-      { name: "ECG Machine", type: "equipment", quantity: 10 },
+      { name: "Ventilator", type: "equipment", quantity: 15, maintenanceCycleDays: 14 },
+      { name: "Crash Cart", type: "equipment", quantity: 5, maintenanceCycleDays: 30 },
+      { name: "ECG Machine", type: "equipment", quantity: 10, maintenanceCycleDays: 90 },
     ]);
 
     const today = new Date();
@@ -150,11 +173,23 @@ export class DatabaseStorage implements IStorage {
         predictedAdmissions: Math.floor(Math.random() * 20) + 30,
         actualAdmissions: Math.floor(Math.random() * 20) + 30,
         occupancyRate: Math.floor(Math.random() * 20) + 60,
+        surgeRisk: i === 1 ? "high" : "low",
       });
     }
 
     await this.createPatient({ name: "Critical Patient", age: 65, gender: "Male", diagnosis: "Heart Attack", acuityLevel: 1 });
-    await this.createPatient({ name: "Stable Patient", age: 28, gender: "Female", diagnosis: "Fever", acuityLevel: 4 });
+    // Add one patient expected to discharge soon to test phantom beds
+    const soon = new Date(Date.now() + 2 * 60 * 60 * 1000);
+    const [p] = await db.insert(patients).values({
+        name: "Phantom Patient",
+        age: 40,
+        gender: "Female",
+        diagnosis: "Recovery",
+        acuityLevel: 5,
+        expectedDischargeDate: soon,
+        priorityScore: 0
+    }).returning();
+    await db.update(beds).set({ isOccupied: true, patientId: p.id }).where(eq(beds.bedNumber, "GE-001"));
   }
 }
 

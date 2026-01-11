@@ -20,6 +20,7 @@ export const patients = pgTable("patients", {
   riskLevel: text("risk_level").default("low"), // low, medium, high, critical
   admissionDate: timestamp("admission_date").defaultNow(),
   dischargedDate: timestamp("discharged_date"),
+  expectedDischargeDate: timestamp("expected_discharge_date"), // For Virtual Capacity Expansion
 });
 
 export const beds = pgTable("beds", {
@@ -30,6 +31,8 @@ export const beds = pgTable("beds", {
   patientId: integer("patient_id"),
   isIsolation: boolean("is_isolation").default(false),
   hasVentilator: boolean("has_ventilator").default(false),
+  lastMaintenanceDate: timestamp("last_maintenance_date").defaultNow(),
+  maintenanceStatus: text("maintenance_status").default("operational"), // operational, needs_service, out_of_order
 });
 
 export const resources = pgTable("resources", {
@@ -38,6 +41,8 @@ export const resources = pgTable("resources", {
   type: text("type").notNull(), // 'equipment', 'staff', 'medication'
   quantity: integer("quantity").notNull(),
   departmentId: integer("department_id"),
+  maintenanceCycleDays: integer("maintenance_cycle_days").default(30),
+  nextMaintenanceDate: timestamp("next_maintenance_date"),
 });
 
 export const predictions = pgTable("predictions", {
@@ -46,6 +51,7 @@ export const predictions = pgTable("predictions", {
   predictedAdmissions: integer("predicted_admissions").notNull(),
   actualAdmissions: integer("actual_admissions"),
   occupancyRate: integer("occupancy_rate"),
+  surgeRisk: text("surge_risk").default("low"), // low, moderate, high, extreme
 });
 
 // Schemas
