@@ -8,19 +8,16 @@ export async function registerRoutes(
   httpServer: Server,
   app: Express
 ): Promise<Server> {
-  // Stats
   app.get(api.stats.get.path, async (req, res) => {
     const stats = await storage.getStats();
     res.json(stats);
   });
 
-  // Departments
   app.get(api.departments.list.path, async (req, res) => {
     const depts = await storage.getDepartments();
     res.json(depts);
   });
 
-  // Patients
   app.get(api.patients.list.path, async (req, res) => {
     const patients = await storage.getPatients();
     res.json(patients);
@@ -42,13 +39,19 @@ export async function registerRoutes(
     }
   });
 
+  app.patch(api.patients.updatePriority.path, async (req, res) => {
+    const input = api.patients.updatePriority.input.parse(req.body);
+    const patient = await storage.updatePatientPriority(Number(req.params.id), input.score);
+    if (!patient) return res.status(404).json({ message: "Patient not found" });
+    res.json(patient);
+  });
+
   app.post(api.patients.discharge.path, async (req, res) => {
     const patient = await storage.dischargePatient(Number(req.params.id));
     if (!patient) return res.status(404).json({ message: "Patient not found" });
     res.json(patient);
   });
 
-  // Beds
   app.get(api.beds.list.path, async (req, res) => {
     const beds = await storage.getBeds();
     res.json(beds);
@@ -67,20 +70,16 @@ export async function registerRoutes(
     res.json(bed);
   });
 
-  // Resources
   app.get(api.resources.list.path, async (req, res) => {
     const resources = await storage.getResources();
     res.json(resources);
   });
 
-  // Predictions
   app.get(api.predictions.list.path, async (req, res) => {
     const predictions = await storage.getPredictions();
     res.json(predictions);
   });
 
-  // Seed DB if needed
   await storage.seed();
-
   return httpServer;
 }

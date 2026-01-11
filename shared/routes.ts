@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { insertPatientSchema, insertBedSchema, insertResourceSchema, departments, patients, beds, resources, predictions } from './schema';
+import { insertPatientSchema, departments, patients, beds, resources, predictions } from './schema';
 
 export const errorSchemas = {
   validation: z.object({
@@ -56,6 +56,15 @@ export const api = {
         201: z.custom<typeof patients.$inferSelect>(),
         400: errorSchemas.validation,
       },
+    },
+    updatePriority: {
+        method: 'PATCH' as const,
+        path: '/api/patients/:id/priority',
+        input: z.object({ score: z.number() }),
+        responses: {
+          200: z.custom<typeof patients.$inferSelect>(),
+          404: errorSchemas.notFound,
+        },
     },
     discharge: {
         method: 'POST' as const,

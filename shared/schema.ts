@@ -1,4 +1,4 @@
-import { pgTable, text, serial, integer, boolean, timestamp, date } from "drizzle-orm/pg-core";
+import { pgTable, text, serial, integer, boolean, timestamp } from "drizzle-orm/pg-core";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod";
 
@@ -14,7 +14,10 @@ export const patients = pgTable("patients", {
   age: integer("age").notNull(),
   gender: text("gender").notNull(),
   diagnosis: text("diagnosis").notNull(),
-  acuityLevel: integer("acuity_level").notNull(), // 1-5, 5 being critical
+  acuityLevel: integer("acuity_level").notNull(), // 1-5 (ESI)
+  priorityScore: integer("priority_score").default(0),
+  waitingTimeMinutes: integer("waiting_time_minutes").default(0),
+  riskLevel: text("risk_level").default("low"), // low, medium, high, critical
   admissionDate: timestamp("admission_date").defaultNow(),
   dischargedDate: timestamp("discharged_date"),
 });
@@ -24,7 +27,9 @@ export const beds = pgTable("beds", {
   bedNumber: text("bed_number").notNull(),
   departmentId: integer("department_id").notNull(),
   isOccupied: boolean("is_occupied").default(false),
-  patientId: integer("patient_id"), // Nullable, if occupied
+  patientId: integer("patient_id"),
+  isIsolation: boolean("is_isolation").default(false),
+  hasVentilator: boolean("has_ventilator").default(false),
 });
 
 export const resources = pgTable("resources", {
@@ -32,20 +37,20 @@ export const resources = pgTable("resources", {
   name: text("name").notNull(),
   type: text("type").notNull(), // 'equipment', 'staff', 'medication'
   quantity: integer("quantity").notNull(),
-  departmentId: integer("department_id"), // Can be null if general pool
+  departmentId: integer("department_id"),
 });
 
 export const predictions = pgTable("predictions", {
   id: serial("id").primaryKey(),
-  date: text("date").notNull(), // storing as ISO date string for simplicity in lite mode
+  date: text("date").notNull(),
   predictedAdmissions: integer("predicted_admissions").notNull(),
   actualAdmissions: integer("actual_admissions"),
-  occupancyRate: integer("occupancy_rate"), // Percentage
+  occupancyRate: integer("occupancy_rate"),
 });
 
 // Schemas
 export const insertDepartmentSchema = createInsertSchema(departments).omit({ id: true });
-export const insertPatientSchema = createInsertSchema(patients).omit({ id: true, admissionDate: true, dischargedDate: true });
+export const insertPatientSchema = createInsertSchema(patients).omit({ id: true, admissionDate: true, dischargedDate: true, priorityScore: true, waitingTimeMinutes: true });
 export const insertBedSchema = createInsertSchema(beds).omit({ id: true });
 export const insertResourceSchema = createInsertSchema(resources).omit({ id: true });
 export const insertPredictionSchema = createInsertSchema(predictions).omit({ id: true });
